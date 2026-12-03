@@ -1,0 +1,25 @@
+{
+  "name": "First Pickup",
+  "duration": 60,
+  "roads": ["DM", "MS"],
+  "oneLane": [],
+  "buses": ["D"],
+  "capacity": 4,
+  "stars": [3, 5, 6],
+  "waves": [
+    {
+      "time": 0,
+      "origin": "M",
+      "destination": "S",
+      "count": 3,
+      "patience": 45
+    },
+    {
+      "time": 20,
+      "origin": "M",
+      "destination": "S",
+      "count": 3,
+      "patience": 45
+    }
+  ]
+}

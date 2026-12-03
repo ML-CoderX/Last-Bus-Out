@@ -1,0 +1,67 @@
+{
+  "name": "Market Rush",
+  "duration": 90,
+  "roads": ["DM", "MS", "SJ", "MH", "HS", "DP", "PJ"],
+  "oneLane": ["MS"],
+  "buses": ["D", "J", "P"],
+  "capacity": 4,
+  "stars": [15, 20, 24],
+  "waves": [
+    {
+      "time": 0,
+      "origin": "M",
+      "destination": "S",
+      "count": 4,
+      "patience": 38
+    },
+    {
+      "time": 0,
+      "origin": "S",
+      "destination": "J",
+      "count": 4,
+      "patience": 38
+    },
+    {
+      "time": 0,
+      "origin": "P",
+      "destination": "D",
+      "count": 2,
+      "patience": 38
+    },
+    {
+      "time": 20,
+      "origin": "D",
+      "destination": "M",
+      "count": 3,
+      "patience": 38
+    },
+    {
+      "time": 20,
+      "origin": "S",
+      "destination": "M",
+      "count": 3,
+      "patience": 38
+    },
+    {
+      "time": 42,
+      "origin": "M",
+      "destination": "H",
+      "count": 3,
+      "patience": 38
+    },
+    {
+      "time": 42,
+      "origin": "J",
+      "destination": "S",
+      "count": 3,
+      "patience": 38
+    },
+    {
+      "time": 58,
+      "origin": "H",
+      "destination": "M",
+      "count": 2,
+      "patience": 38
+    }
+  ]
+}

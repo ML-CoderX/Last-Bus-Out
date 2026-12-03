@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f8f2df" />
+    <title>Last Bus Out</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand"><i>↟</i> LAST BUS OUT</div>
+        <div>
+          <button id="mute" aria-label="Mute">♫</button
+          ><button id="pause" aria-label="Pause">Ⅱ</button>
+        </div>
+      </header>
+      <section class="ticket">
+        <small id="level"></small>
+        <h1 id="title"></h1>
+        <div class="stats">
+          <span>TIME LEFT <b id="time"></b></span
+          ><span>DELIVERED <b id="goal"></b></span>
+        </div>
+      </section>
+      <div id="map">
+        <div id="canvas"></div>
+        <div id="tokens"></div>
+      </div>
+      <footer><small id="wave"></small><strong id="hint"></strong></footer>
+      <dialog id="panel"></dialog>
+    </main>
+    <script type="module" src="/src/game/main.ts"></script>
+  </body>
+</html>

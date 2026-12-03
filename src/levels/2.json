@@ -1,0 +1,39 @@
+{
+  "name": "Bridge Etiquette",
+  "duration": 75,
+  "roads": ["DM", "MS", "SJ"],
+  "oneLane": ["MS"],
+  "buses": ["D", "J"],
+  "capacity": 4,
+  "stars": [6, 8, 10],
+  "waves": [
+    {
+      "time": 0,
+      "origin": "M",
+      "destination": "S",
+      "count": 3,
+      "patience": 34
+    },
+    {
+      "time": 0,
+      "origin": "S",
+      "destination": "M",
+      "count": 3,
+      "patience": 34
+    },
+    {
+      "time": 26,
+      "origin": "M",
+      "destination": "S",
+      "count": 2,
+      "patience": 34
+    },
+    {
+      "time": 26,
+      "origin": "S",
+      "destination": "M",
+      "count": 2,
+      "patience": 34
+    }
+  ]
+}
