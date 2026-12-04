@@ -227,6 +227,42 @@ dialog {
 dialog::backdrop {
   background: #122e33b8;
 }
+#reward-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+#reward-banner:not([hidden]) {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 2px 7px;
+  background: #8e2547;
+  color: #fff3b6;
+  font: 800 11px/1.2 Barlow, sans-serif;
+  letter-spacing: .06em;
+  border-radius: 3px;
+}
+#fx-tools:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #163f40;
+}
+#fx-tools button {
+  flex: 1;
+  min-height: 44px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  border: 1px solid #7aada0;
+  background: #234e4d;
+  color: #fff4d6;
+  font-weight: bold;
+}
+#fx-tools button:focus { background: #42716b; }
+#fx-tools #fx-close { flex: 0 0 44px; }
 dialog button {
   touch-action: pan-y;
   width: 100%;

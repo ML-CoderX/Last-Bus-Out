@@ -1,0 +1,11 @@
+{
+  "poolSize": 192,
+  "maxPixelRatio": 1.5,
+  "frameBudgetMs": 20,
+  "lowQuality": 0.45,
+  "fireworks": { "spokes": 40, "radius": 92, "duration": 1.35, "volume": 0.18 },
+  "confetti": { "pieces": 48, "spread": 120, "duration": 1.45, "volume": 0.08 },
+  "coins": { "pieces": 7, "radius": 9, "duration": 0.78, "volume": 0.055 },
+  "bannerMs": 1350,
+  "countUpMs": 280
+}

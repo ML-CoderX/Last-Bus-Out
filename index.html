@@ -19,7 +19,7 @@
         </div>
       </header>
       <section class="ticket">
-        <small id="level"></small>
+        <small id="level"></small><strong id="reward-banner" role="status" hidden></strong>
         <h1 id="title"></h1>
         <div class="stats">
           <span>TIME LEFT <b id="time"></b></span
@@ -41,6 +41,13 @@
           <button id="lesson-action" type="button">Skip</button>
         </section>
       </footer>
+      <div id="fx-tools" role="group" aria-label="Preview effects" hidden>
+        <button data-effect="fireworks">Fireworks</button>
+        <button data-effect="confetti">Confetti</button>
+        <button data-effect="coins">Coins</button>
+        <button id="fx-close" aria-label="Close effects preview">✕</button>
+      </div>
+      <canvas id="reward-canvas" aria-hidden="true"></canvas>
       <dialog id="panel"></dialog>
     </main>
     <script type="module" src="/src/game/main.ts"></script>

@@ -1,6 +1,9 @@
 import Phaser from "phaser";
 import "./style.css";
 import { rescuePositions, rescueRecap, showTransfer, updateQueues } from "./rescue";
+import { Rewards, type Reward } from "./rewards";
+import { GameAudio } from "./reward-audio";
+import tuning from "./effects.json";
 import {
   Shift,
   levels,
@@ -129,6 +132,28 @@ $("lesson-action").onclick = () => {
 };
 const panel = $<HTMLDialogElement>("panel"),
   tokens = $("tokens");
+const audio = new GameAudio();
+const rewards = new Rewards($<HTMLCanvasElement>("reward-canvas"), $("reward-banner"));
+let countedFrom = 0, countStarted = -Infinity;
+function reward(kind: Reward, anchor: HTMLElement, label = "") {
+  rewards.play(kind, anchor, label, document.body.classList.contains("reduced"));
+  if (!save.mute) audio.reward(kind);
+}
+function toggleSound() {
+  save.mute = !save.mute;
+  if (save.mute) audio.mute();
+  else audio.unlock(false);
+  persist();
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("#fx-tools [data-effect]")) {
+  button.onclick = () => {
+    enableAudio();
+    const kind = button.dataset.effect as Reward;
+    const anchor = $("bus" + s.buses[0].id);
+    reward(kind, anchor, { fireworks: "FIREWORKS", confetti: "FULL BUS!", coins: "FARE DELIVERED" }[kind]);
+  };
+}
+$("fx-close").onclick = () => { $("fx-tools").hidden = true; };
 function hint(t: string) {
   $("hint").textContent = t;
 }
@@ -192,11 +217,11 @@ function settings() {
       },
     ],
     ["Level select", select],
+    ["Preview effects", () => { resume(); $("fx-tools").hidden = false; }],
     [
       "Sound " + (save.mute ? "off" : "on"),
       () => {
-        save.mute = !save.mute;
-        persist();
+        toggleSound();
         settings();
       },
     ],
@@ -232,8 +257,7 @@ function settings() {
 }
 $("pause").onclick = settings;
 $("mute").onclick = () => {
-  save.mute = !save.mute;
-  persist();
+  toggleSound();
   hud();
 };
 document.addEventListener("visibilitychange", () => {
@@ -244,11 +268,13 @@ function results() {
   if (!save.logs!.some((l) => l.endsWith("first round completed")))
     log("first round completed");
   if (index === RESCUE) {
+    const newBest = s.delivered > (save.rescueBest ?? 0);
     save.rescueBest = Math.max(save.rescueBest ?? 0, s.delivered);
     log("rescue complete · delivered " + s.delivered);
     popup("Rush hour complete",
       `${s.delivered} riders delivered · Personal best ${save.rescueBest}\n\n${rescueRecap(s)}`,
       [["Retry this shift", () => { log("rescue retry"); start(RESCUE); }], ["Choose a shift", select]]);
+    if (newBest) reward("fireworks", $("goal"));
     return;
   }
   if (index === 0 && s.stars) log("Level 1 pass");
@@ -300,25 +326,10 @@ function results() {
       ["Level select", select],
     ],
   );
+  if (s.stars === 3) reward("fireworks", $("goal"));
 }
-let audio: AudioContext | undefined;
 function enableAudio() {
-  if (save.mute) return;
-  audio ??= new AudioContext();
-  void audio.resume();
-}
-function sound(urgent = false) {
-  if (save.mute || !audio) return;
-  const o = audio.createOscillator(),
-    g = audio.createGain();
-  o.frequency.value = urgent ? 990 : 740;
-  if (urgent) o.frequency.setValueAtTime(1320, audio.currentTime + 0.09);
-  g.gain.setValueAtTime(0.06, audio.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (urgent ? 0.32 : 0.14));
-  o.connect(g);
-  g.connect(audio.destination);
-  o.start();
-  o.stop(audio.currentTime + (urgent ? 0.33 : 0.15));
+  audio.unlock(!!save.mute);
 }
 function button(id: string, cls: string) {
   const b = document.createElement("button");
@@ -338,6 +349,8 @@ function start(i: number, replayTutorial = false) {
   selected = isRescue && !guide ? "A" : "";
   preview = "";
   resultDelay = 0;
+  countStarted = -Infinity;
+  $("fx-tools").hidden = true;
   pending = [];
   seq = 0;
   taught = shown = false;
@@ -444,6 +457,7 @@ function start(i: number, replayTutorial = false) {
   }
   hint(isRescue ? "Bus A is at Market. Tap School or Jetty to board that group." : "Tap Bus A at Depot");
   showLesson(guide ? "bus" : "off");
+  rewards.reset();
   hud();
 }
 function place(el: HTMLElement, p: number[]) {
@@ -471,8 +485,11 @@ function hud() {
   const t = Math.ceil(s.level.duration - s.tick / 20);
   $("time").textContent =
     Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-  $("goal").textContent = index === RESCUE ? String(s.delivered) :
-    s.delivered +
+  const countProgress = Math.min(1, (performance.now() - countStarted) / tuning.countUpMs);
+  const displayed = countProgress === 1 ? s.delivered :
+    Math.round(countedFrom + (s.delivered - countedFrom) * countProgress);
+  $("goal").textContent = index === RESCUE ? String(displayed) :
+    displayed +
     " / " +
     (s.level.stars.find((v) => v > s.delivered) ?? s.level.stars[2]);
   $("mute").textContent = save.mute ? "♩×" : "♫";
@@ -551,11 +568,18 @@ function feedback(e: ShiftEvent) {
     showLesson(e.count ? "delivered" : "bus");
   }
   const reduced = document.body.classList.contains("reduced");
+  const full = e.type === "dispatch" && e.count === s.level.capacity;
+  if (full) reward("confetti", $("bus" + e.bus), "FULL BUS!");
+  if (e.type === "delivery" && e.count) {
+    countedFrom = s.delivered - e.count;
+    countStarted = reduced ? -Infinity : performance.now();
+    reward("coins", $("stop" + e.stop));
+  }
   if (index === RESCUE) {
     const spare = e.type === "dispatch" && e.boarded.length
       ? Math.min(...e.boarded.map(g => g.spareTicks)) : Infinity;
     if (e.count) {
-      sound(spare <= 40);
+      if (!save.mute && e.type === "dispatch" && !full) audio.pickup(spare <= 40);
       showTransfer(e, $("stop" + e.stop), reduced);
     }
     if (e.type === "dispatch") {
@@ -567,13 +591,14 @@ function feedback(e: ShiftEvent) {
         names[e.stop] + ". Tap the next stop.");
     }
   } else if (e.count) {
-    sound();
+    if (!save.mute && e.type === "dispatch" && !full) audio.pickup(false);
     if (!reduced) $("bus" + e.bus).animate([{ translate: "0 -5px" }, { translate: "0 0" }], 220);
     if (e.type === "delivery") hint("+" + e.count + " delivered");
   }
 }
 class Town extends Phaser.Scene {
   g!: Phaser.GameObjects.Graphics;
+  private lastDrawing = "";
   create() {
     this.g = this.add.graphics();
   }
@@ -602,9 +627,13 @@ class Town extends Phaser.Scene {
       if (index !== RESCUE || resultDelay >= 950) results();
     }
     hud();
+    rewards.draw(this.game.loop.rawDelta);
     const g = this.g,
       w = this.scale.width,
       h = this.scale.height;
+    const drawKey = [index, w, h, selected, preview].join("|");
+    if (drawKey === this.lastDrawing) return;
+    this.lastDrawing = drawKey;
     g.clear();
     g.fillStyle(0xe9e6cc);
     g.fillRect(0, 0, w, h);
