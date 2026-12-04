@@ -1,17 +1,20 @@
 import Phaser from "phaser";
 import "./style.css";
+import { rescuePositions, rescueRecap, showTransfer, updateQueues } from "./rescue";
 import {
   Shift,
   levels,
+  rescue,
   names,
   route,
   road,
   type Command,
   type Bus,
+  type ShiftEvent,
 } from "../sim/engine";
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
-const pos: Record<string, number[]> = {
+const classicPositions: Record<string, number[]> = {
   J: [0.5, 0.085],
   S: [0.5, 0.31],
   M: [0.5, 0.62],
@@ -19,6 +22,8 @@ const pos: Record<string, number[]> = {
   H: [0.18, 0.465],
   P: [0.84, 0.465],
 };
+let pos = classicPositions;
+const RESCUE = -1;
 const shapes: Record<string, string> = {
   J: "⚓",
   S: "▲",
@@ -33,6 +38,9 @@ const save = JSON.parse(localStorage.getItem("lbo") || "{}") as {
   reduced?: boolean;
   haptic?: boolean;
   logs?: string[];
+  rescueSeen?: boolean;
+  rescueBest?: number;
+  tutorials?: { rescue?: boolean; firstPickup?: boolean };
 };
 save.stars ??= [0, 0, 0];
 save.logs ??= [];
@@ -43,12 +51,11 @@ function log(event: string) {
   save.logs!.push(new Date().toISOString() + " " + event);
   persist();
 }
-const fresh = !save.logs.length;
+const firstRescue = !save.rescueSeen;
 log("app open");
 let index = 0,
   s = new Shift(levels[0]),
   selected = "",
-  message = "",
   preview = "",
   pending: Command[] = [],
   seq = 0,
@@ -56,10 +63,73 @@ let index = 0,
   paused = false,
   taught = false,
   shown = false;
+let resultDelay = 0;
+type Lesson = "off" | "bus" | "destination" | "travel" | "delivered";
+let lesson: Lesson = "off";
+function tutorialKey() {
+  return index === RESCUE ? "rescue" : "firstPickup";
+}
+function tutorialHoldsClock() {
+  return lesson !== "off" && lesson !== "travel";
+}
+function showLesson(next: Lesson) {
+  lesson = next;
+  $("tutorial").hidden = next === "off";
+  document.body.classList.toggle("learning", next !== "off");
+  $("lesson-action").textContent = next === "delivered" ? "Play on" : "Skip";
+  tokens.querySelectorAll(".lesson-target").forEach(el => el.classList.remove("lesson-target"));
+  if (next === "off") return;
+  const bus = s.buses[0];
+  let title: string, copy: string;
+  const targets: string[] = [];
+  switch (next) {
+    case "bus":
+      title = "Tap Bus A";
+      copy = bus.node === "D" ? "Your bus is at Depot. Three riders are waiting at Market." :
+        index === RESCUE ? "Two groups are waiting at Market. Select the bus to pick one up." :
+        "Bus A is ready at Market. Select it to pick up the waiting riders.";
+      targets.push("busA");
+      break;
+    case "destination":
+      if (index === RESCUE) {
+        title = "Choose School or Jetty";
+        copy = "Each group shows where it’s going and how long it’ll wait. Tap its destination, or hold to preview the trip.";
+        targets.push("stopS", "stopJ");
+      } else if (bus.node === "D") {
+        title = "Tap Market to reach the riders";
+        copy = "Your bus can travel empty to pick people up.";
+        targets.push("stopM");
+      } else {
+        title = "Tap School to board the students";
+        copy = "Riders board when your chosen stop matches their destination.";
+        targets.push("stopS");
+      }
+      break;
+    case "travel":
+      title = bus.load ? `${bus.load} aboard for ${names[bus.path.at(-1)!]}` : "Bus A is heading to Market";
+      copy = bus.load ? "Watch the delivered count when the bus drops them off." : "When the bus arrives, you’ll choose where to take the riders.";
+      break;
+    case "delivered":
+      title = `${s.delivered} riders delivered!`;
+      copy = index === RESCUE ? "Bus A is ready again. Read the queues and choose your next stop before time runs out." :
+        "Keep selecting the bus and sending riders to their stop. Reach the delivery target to earn a star.";
+      break;
+  }
+  $("lesson-title").textContent = title;
+  $("lesson-copy").textContent = copy;
+  for (const id of targets) $(id).classList.add("lesson-target");
+}
+$("lesson-action").onclick = () => {
+  save.tutorials ??= {};
+  save.tutorials[tutorialKey()] = true;
+  persist();
+  showLesson("off");
+  if (index === RESCUE && s.buses[0].state === "idle") selected = "A";
+  hint(selected ? "Choose a destination" : "Tap an idle bus");
+};
 const panel = $<HTMLDialogElement>("panel"),
   tokens = $("tokens");
 function hint(t: string) {
-  message = t;
   $("hint").textContent = t;
 }
 function popup(
@@ -97,24 +167,27 @@ function select() {
   popup(
     "Choose a shift",
     "",
-    levels.map((l, i) => [
+    [[rescue.name + (save.rescueBest === undefined ? "" : " · Best " + save.rescueBest), () => start(RESCUE)],
+    ...levels.map((l, i): [string, () => void, boolean] => [
       l.name +
         " · " +
         ("★".repeat(save.stars![i]) ||
           (i && !save.stars![i - 1] ? "Locked" : "Open")),
       () => start(i),
       !!i && !save.stars![i - 1],
-    ]),
+    ])],
   );
 }
 function settings() {
   preview = "";
   popup("Shift paused", "", [
     ["Resume", resume],
+    ...(index === RESCUE || index === 0
+      ? [["Restart with tutorial", () => start(index, true)] as [string, () => void]] : []),
     [
       "Replay",
       () => {
-        log("replay");
+        log("replay " + s.level.name);
         start(index);
       },
     ],
@@ -170,6 +243,14 @@ function results() {
   shown = true;
   if (!save.logs!.some((l) => l.endsWith("first round completed")))
     log("first round completed");
+  if (index === RESCUE) {
+    save.rescueBest = Math.max(save.rescueBest ?? 0, s.delivered);
+    log("rescue complete · delivered " + s.delivered);
+    popup("Rush hour complete",
+      `${s.delivered} riders delivered · Personal best ${save.rescueBest}\n\n${rescueRecap(s)}`,
+      [["Retry this shift", () => { log("rescue retry"); start(RESCUE); }], ["Choose a shift", select]]);
+    return;
+  }
   if (index === 0 && s.stars) log("Level 1 pass");
   save.stars![index] = Math.max(save.stars![index], s.stars);
   persist();
@@ -221,17 +302,23 @@ function results() {
   );
 }
 let audio: AudioContext | undefined;
-function sound() {
+function enableAudio() {
+  if (save.mute) return;
+  audio ??= new AudioContext();
+  void audio.resume();
+}
+function sound(urgent = false) {
   if (save.mute || !audio) return;
   const o = audio.createOscillator(),
     g = audio.createGain();
-  o.frequency.value = 740;
+  o.frequency.value = urgent ? 990 : 740;
+  if (urgent) o.frequency.setValueAtTime(1320, audio.currentTime + 0.09);
   g.gain.setValueAtTime(0.06, audio.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.14);
+  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (urgent ? 0.32 : 0.14));
   o.connect(g);
   g.connect(audio.destination);
   o.start();
-  o.stop(audio.currentTime + 0.15);
+  o.stop(audio.currentTime + (urgent ? 0.33 : 0.15));
 }
 function button(id: string, cls: string) {
   const b = document.createElement("button");
@@ -240,16 +327,22 @@ function button(id: string, cls: string) {
   tokens.append(b);
   return b;
 }
-function start(i: number) {
+function start(i: number, replayTutorial = false) {
   resume();
   index = i;
-  s = new Shift(levels[i]);
-  selected = preview = "";
+  const isRescue = i === RESCUE;
+  s = new Shift(isRescue ? rescue : levels[i]);
+  pos = isRescue ? rescuePositions : classicPositions;
+  document.body.classList.toggle("rescue", isRescue);
+  const guide = (isRescue || i === 0) && (replayTutorial || !save.tutorials?.[tutorialKey()]);
+  selected = isRescue && !guide ? "A" : "";
+  preview = "";
+  resultDelay = 0;
   pending = [];
   seq = 0;
   taught = shown = false;
   tokens.replaceChildren();
-  $("level").textContent = "SHIFT 0" + (i + 1) + " / 03";
+  $("level").textContent = isRescue ? "RUSH-HOUR RESCUE" : "SHIFT 0" + (i + 1) + " / 03";
   $("title").textContent = s.level.name;
   for (const n of Object.keys(pos).filter((n) =>
     s.level.roads.some((e) => e.includes(n)),
@@ -262,15 +355,19 @@ function start(i: number) {
       names[n] +
       '</b><span class="queue"></span>';
     place(el, pos[n]);
+    const canChoose = () => lesson === "off" ||
+      (lesson === "destination" && el.classList.contains("lesson-target"));
     el.onpointerdown = (e) => {
+      if (!canChoose()) return;
       const b = s.buses.find((o) => o.id === selected);
       if (!b) return;
       el.setPointerCapture(e.pointerId);
       const p = route(s.level, b.node, n);
       if (!p || !p.cost) return;
+      enableAudio();
       preview = n;
       const bridge = p.nodes.some(
-        (v, i) => i && s.level.oneLane.includes(road(v, p.nodes[i - 1])),
+        (v, i) => i && s.level.oneLane.includes(road(v, p.nodes[i - 1], s.level)),
       );
       hint(
         p.nodes.map((v) => names[v]).join(" → ") +
@@ -279,19 +376,16 @@ function start(i: number) {
           "s" +
           (bridge ? " · One lane · queued buses go first." : ""),
       );
+      if (lesson === "destination")
+        $("lesson-copy").textContent = `${names[b.node]} → ${names[n]} · ${p.cost}s. Release here to dispatch, or slide away to cancel.`;
     };
     el.onpointercancel = () => {
       preview = "";
+      if (lesson === "destination") showLesson(lesson);
       hint("Choose a destination");
     };
-    el.onpointerup = (e) => {
-      const target = preview;
-      preview = "";
-      if (target !== n) return;
-      if (!el.contains(document.elementFromPoint(e.clientX, e.clientY))) {
-        hint("Choose a destination");
-        return;
-      }
+    const dispatch = () => {
+      if (!canChoose() || !selected || s.buses.find(b => b.id === selected)?.node === n) return;
       const c = {
         tick: s.started ? s.tick + 1 : 0,
         seq: seq++,
@@ -300,28 +394,47 @@ function start(i: number) {
       };
       if (!s.started) {
         s.input([c]);
+        if (isRescue) {
+          save.rescueSeen = true;
+          log("rescue opening · " + names[n]);
+        }
+        s.events.forEach(feedback);
         if (!save.logs!.some((l) => l.endsWith("first dispatch")))
           log("first dispatch");
       } else pending.push(c);
       selected = "";
-      hint("Tap an idle bus");
+      if (!isRescue) hint("Tap an idle bus");
       if (save.haptic) navigator.vibrate?.(12);
+    };
+    el.onpointerup = (e) => {
+      const target = preview;
+      preview = "";
+      if (target !== n) return;
+      if (el.contains(document.elementFromPoint(e.clientX, e.clientY))) dispatch();
+      else {
+        hint("Choose a destination");
+        if (lesson === "destination") showLesson(lesson);
+      }
+    };
+    el.onclick = e => {
+      if (e.detail === 0) { enableAudio(); dispatch(); }
     };
   }
   for (const b of s.buses) {
     const el = button("bus" + b.id, "bus");
-    el.innerHTML = "<span>▦ " + b.id + "</span>";
+    el.innerHTML = isRescue
+      ? '<span class="vehicle"><strong>BUS ' + b.id + '</strong><em class="seats">○○○○</em></span>'
+      : "<span>▦ " + b.id + "</span>";
     el.ariaLabel = "Bus " + b.id;
     el.onclick = () => {
-      if (!save.mute) {
-        audio ??= new AudioContext();
-        void audio.resume();
-      }
+      if (lesson !== "off" && lesson !== "bus" && lesson !== "destination") return;
+      enableAudio();
       if (b.state !== "idle") {
         hint("Ready at next stop.");
         return;
       }
-      selected = selected === b.id ? "" : b.id;
+      selected = selected === b.id && !isRescue && lesson === "off" ? "" : b.id;
+      if (lesson === "bus") showLesson("destination");
       hint(
         selected
           ? "Bus " + b.id + " · Hold a stop to preview"
@@ -329,7 +442,8 @@ function start(i: number) {
       );
     };
   }
-  hint("Tap Bus A at Depot");
+  hint(isRescue ? "Bus A is at Market. Tap School or Jetty to board that group." : "Tap Bus A at Depot");
+  showLesson(guide ? "bus" : "off");
   hud();
 }
 function place(el: HTMLElement, p: number[]) {
@@ -347,6 +461,7 @@ function busPos(b: Bus) {
     (o) => o.node === b.node && o.state !== "travel",
   );
   const offset = stack.indexOf(b);
+  if (index === RESCUE) return [x, y - 0.10];
   return [
     x + (x > 0.7 ? -0.12 : 0.12) * (offset === 1 ? -1 : 1),
     y + (offset === 2 ? 0.085 : 0),
@@ -356,7 +471,7 @@ function hud() {
   const t = Math.ceil(s.level.duration - s.tick / 20);
   $("time").textContent =
     Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-  $("goal").textContent =
+  $("goal").textContent = index === RESCUE ? String(s.delivered) :
     s.delivered +
     " / " +
     (s.level.stars.find((v) => v > s.delivered) ?? s.level.stars[2]);
@@ -377,7 +492,7 @@ function hud() {
     );
   $("wave").textContent =
     (wave
-      ? "Next wave in " + Math.ceil(wave.time - s.tick / 20) + "s"
+      ? (wave.label ? wave.label + " at " + names[wave.origin] + " in " : "Next wave in ") + Math.ceil(wave.time - s.tick / 20) + "s"
       : "Final wave") +
     (bridge.length
       ? " · Bridge " +
@@ -389,7 +504,10 @@ function hud() {
     const el = $("stop" + n);
     if (!el) continue;
     const riders = s.riders.filter((r) => r.from === n);
-    el.lastElementChild!.textContent = Object.keys(names)
+    if (index === RESCUE) {
+      updateQueues(s, n, el.lastElementChild as HTMLElement);
+      el.classList.toggle("available", !!selected && s.buses[0].node !== n);
+    } else el.lastElementChild!.textContent = Object.keys(names)
       .map((k) => {
         const qty = riders.filter((r) => r.to === k).length;
         return qty ? shapes[k] + " " + names[k] + " ×" + qty : "";
@@ -397,13 +515,15 @@ function hud() {
       .filter(Boolean)
       .join(" ");
     const ring = el.firstElementChild as HTMLElement;
-    ring.style.outline = riders.length
+    const first = riders.reduce<typeof riders[number] | undefined>((soonest, r) =>
+      !soonest || r.deadline < soonest.deadline ? r : soonest, undefined);
+    ring.style.outline = first
       ? "3px solid " +
-        (riders[0].deadline - s.tick < 100 ? "#cb4a33" : "#dc9b44")
+        (first.deadline - s.tick < 100 ? "#cb4a33" : "#dc9b44")
       : "none";
-    ring.style.backgroundImage = riders.length
+    ring.style.backgroundImage = first
       ? "conic-gradient(#546a59 " +
-        ((riders[0].deadline - s.tick) / (20 * s.level.waves[0].patience)) *
+        ((first.deadline - s.tick) / (20 * s.level.waves[first.group ?? 0].patience)) *
           360 +
         "deg,#b15e3d 0)"
       : "";
@@ -411,8 +531,45 @@ function hud() {
   for (const b of s.buses) {
     const el = $("bus" + b.id);
     place(el, busPos(b));
+    if (index === RESCUE) {
+      const seats = el.querySelector(".seats")!;
+      const fill = "●".repeat(b.load) + "○".repeat(s.level.capacity - b.load);
+      if (seats.textContent !== fill) {
+        seats.textContent = fill;
+        el.ariaLabel = `Bus ${b.id}, ${b.load} of ${s.level.capacity} seats occupied`;
+      }
+    }
     el.classList.toggle("selected", selected === b.id);
-    el.classList.toggle("pulse", !s.started && !save.reduced && b.id === "A");
+    el.classList.toggle("pulse", index !== RESCUE && !s.started && !save.reduced && b.id === "A");
+  }
+}
+function feedback(e: ShiftEvent) {
+  if (e.type === "expired") return;
+  if (lesson !== "off" && e.type === "dispatch") showLesson("travel");
+  if (lesson === "travel" && e.type === "delivery") {
+    acc = 0;
+    showLesson(e.count ? "delivered" : "bus");
+  }
+  const reduced = document.body.classList.contains("reduced");
+  if (index === RESCUE) {
+    const spare = e.type === "dispatch" && e.boarded.length
+      ? Math.min(...e.boarded.map(g => g.spareTicks)) : Infinity;
+    if (e.count) {
+      sound(spare <= 40);
+      showTransfer(e, $("stop" + e.stop), reduced);
+    }
+    if (e.type === "dispatch") {
+      hint((e.count ? e.count + " aboard" : "Empty bus") +
+        (spare <= 40 ? " · " + Math.ceil(spare / 20) + "s to spare" : "") + " → " + names[e.to]);
+    } else {
+      if (s.buses[0].state === "idle") selected = e.bus;
+      hint((e.count ? "+" + e.count + " delivered at " : "Bus ready at ") +
+        names[e.stop] + ". Tap the next stop.");
+    }
+  } else if (e.count) {
+    sound();
+    if (!reduced) $("bus" + e.bus).animate([{ translate: "0 -5px" }, { translate: "0 0" }], 220);
+    if (e.type === "delivery") hint("+" + e.count + " delivered");
   }
 }
 class Town extends Phaser.Scene {
@@ -421,24 +578,14 @@ class Town extends Phaser.Scene {
     this.g = this.add.graphics();
   }
   update(_time: number, dt: number) {
-    if (!paused && s.started && !s.done) {
+    if (!paused && s.started && !s.done && (!tutorialHoldsClock() || pending.length)) {
       acc += dt;
-      while (acc >= 50 && !s.done) {
+      while (acc >= 50 && !s.done && (!tutorialHoldsClock() || pending.length)) {
         acc -= 50;
         const count = s.events.length;
         s.step(pending);
         pending = [];
-        for (const e of s.events.slice(count)) {
-          if (e.count) {
-            sound();
-            if (!save.reduced)
-              $("bus" + e.bus).animate(
-                [{ translate: "0 -5px" }, { translate: "0 0" }],
-                220,
-              );
-            if (e.type === "delivery") hint("+" + e.count + " delivered");
-          }
-        }
+        s.events.slice(count).forEach(feedback);
         if (
           !index &&
           !taught &&
@@ -450,7 +597,10 @@ class Town extends Phaser.Scene {
         }
       }
     }
-    if (s.done && !shown) results();
+    if (s.done && !shown && !paused) {
+      resultDelay += dt;
+      if (index !== RESCUE || resultDelay >= 950) results();
+    }
     hud();
     const g = this.g,
       w = this.scale.width,
@@ -543,7 +693,7 @@ class Town extends Phaser.Scene {
           );
         }
       }
-      if (p?.some((v, i) => i && road(v, p[i - 1]) === e)) line(4, 0xd97540);
+      if (p?.some((v, i) => i && road(v, p[i - 1], s.level) === e)) line(4, 0xd97540);
     }
   }
 }
@@ -553,8 +703,8 @@ document.body.classList.toggle(
     (!("reduced" in save) &&
       matchMedia("(prefers-reduced-motion: reduce)").matches),
 );
-start(0);
-if (!fresh) select();
+start(RESCUE);
+if (!firstRescue && save.tutorials?.rescue) select();
 new Phaser.Game({
   type: Phaser.CANVAS,
   parent: "canvas",

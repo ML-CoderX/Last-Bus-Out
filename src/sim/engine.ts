@@ -1,8 +1,14 @@
 import first from "../levels/1.json";
 import second from "../levels/2.json";
 import third from "../levels/3.json";
+import rescueTimetable from "../levels/rescue.json";
 export const levels = [first, second, third];
-export type Level = typeof second;
+export type Level = Omit<typeof second, "waves"> & {
+  mode?: string;
+  travelSeconds?: Record<string, number>;
+  waves: (typeof second.waves[number] & { label?: string })[];
+};
+export const rescue: Level = rescueTimetable;
 export const seconds: Record<string, number> = {
   DM: 7,
   MS: 8,
@@ -20,8 +26,11 @@ export const names: Record<string, string> = {
   H: "Hill",
   P: "Park",
 };
-export function road(a: string, b: string) {
-  return a + b in seconds ? a + b : b + a;
+export function road(a: string, b: string, level?: Level) {
+  return a + b in (level?.travelSeconds ?? {}) || a + b in seconds ? a + b : b + a;
+}
+function travelTime(level: Level, edge: string) {
+  return level.travelSeconds?.[edge] ?? seconds[edge];
 }
 export function route(l: Level, from: string, to: string) {
   const paths = [{ nodes: [from], cost: 0 }];
@@ -36,7 +45,7 @@ export function route(l: Level, from: string, to: string) {
     for (const edge of l.roads.filter((e) => e.includes(last))) {
       const next = edge.replace(last, "");
       if (!p.nodes.includes(next))
-        paths.push({ nodes: [...p.nodes, next], cost: p.cost + seconds[edge] });
+        paths.push({ nodes: [...p.nodes, next], cost: p.cost + travelTime(l, edge) });
     }
   }
 }
@@ -50,7 +59,15 @@ export type Bus = {
   load: number;
 };
 export type Command = { tick: number; seq: number; bus: string; to: string };
-type Rider = { from: string; to: string; deadline: number };
+type Rider = { from: string; to: string; deadline: number; group?: number };
+type Boarding = { group: number; count: number; spareTicks: number };
+export type ShiftEvent = {
+  tick: number; bus: string; count: number; stop: string;
+} & (
+  | { type: "dispatch"; to: string; boarded: Boarding[] }
+  | { type: "delivery" }
+  | { type: "expired"; group: number; busLocation: string }
+);
 export class Shift {
   tick = 0;
   started = false;
@@ -58,7 +75,7 @@ export class Shift {
   abandoned = 0;
   riders: Rider[] = [];
   buses: Bus[];
-  events: { tick: number; type: string; bus: string; count: number }[] = [];
+  events: ShiftEvent[] = [];
   expired = "";
   longest = { bus: "", ticks: 0 };
   constructor(public level: Level) {
@@ -74,7 +91,10 @@ export class Shift {
     this.spawn();
   }
   get done() {
-    return this.tick >= 20 * this.level.duration;
+    return this.tick >= 20 * this.level.duration ||
+      (this.level.mode === "rescue" && this.started &&
+        this.tick >= this.level.waves.at(-1)!.time * 20 &&
+        !this.riders.length && this.buses.every(b => !b.load));
   }
   get score() {
     return Math.max(0, 100 * this.delivered - 40 * this.abandoned);
@@ -85,21 +105,30 @@ export class Shift {
     ).length;
   }
   spawn() {
-    for (const w of this.level.waves.filter((w) => 20 * w.time === this.tick))
+    for (const [group, w] of this.level.waves.entries()) {
+      if (20 * w.time !== this.tick) continue;
       for (let i = 0; i < w.count; i++)
         this.riders.push({
+          group,
           from: w.origin,
           to: w.destination,
           deadline: this.tick + w.patience * 20,
         });
+    }
   }
   dispatch(b: Bus, to: string) {
     if (this.done || b.state !== "idle" || b.node === to) return false;
     const p = route(this.level, b.node, to);
     if (!p) return false;
+    const boarded: Boarding[] = [];
     this.riders = this.riders.filter((r) => {
       if (r.from === b.node && r.to === to && b.load < this.level.capacity) {
         b.load++;
+        if (r.group !== undefined) {
+          const existing = boarded.find(entry => entry.group === r.group);
+          if (existing) existing.count++;
+          else boarded.push({ group: r.group, count: 1, spareTicks: r.deadline - this.tick });
+        }
         return false;
       }
       return true;
@@ -113,6 +142,7 @@ export class Shift {
       type: "dispatch",
       bus: b.id,
       count: b.load,
+      stop: b.node, to, boarded,
     });
     return true;
   }
@@ -120,11 +150,11 @@ export class Shift {
     for (const b of this.buses
       .filter((b) => b.state === "waiting")
       .sort((a, b) => a.since - b.since || a.id.localeCompare(b.id))) {
-      const e = road(b.node, b.path[0]);
+      const e = road(b.node, b.path[0], this.level);
       if (
         this.level.oneLane.includes(e) &&
         this.buses.some(
-          (o) => o.state === "travel" && road(o.node, o.path[0]) === e,
+          (o) => o.state === "travel" && road(o.node, o.path[0], this.level) === e,
         )
       )
         continue;
@@ -132,7 +162,7 @@ export class Shift {
         this.longest = { bus: b.id, ticks: this.tick - b.since };
       b.state = "travel";
       b.since = this.tick;
-      b.end = this.tick + 20 * seconds[e];
+      b.end = this.tick + 20 * travelTime(this.level, e);
     }
   }
   input(commands: Command[]) {
@@ -159,18 +189,30 @@ export class Shift {
           type: "delivery",
           bus: b.id,
           count: b.load,
+          stop: b.node,
         });
         b.load = 0;
         b.state = "idle";
       }
     }
     this.spawn();
+    const missed = new Map<number, number>();
     this.riders = this.riders.filter((r) => {
       if (r.deadline !== this.tick) return true;
       this.abandoned++;
+      if (this.level.mode === "rescue" && r.group !== undefined)
+        missed.set(r.group, (missed.get(r.group) ?? 0) + 1);
       this.expired = names[r.from] + " → " + names[r.to];
       return false;
     });
+    for (const [group, count] of missed) {
+      const b = this.buses[0];
+      const busLocation = b.state === "travel"
+        ? "on the way to " + names[b.path[0]]
+        : "at " + names[b.node];
+      this.events.push({ type: "expired", group, count, bus: b.id,
+        tick: this.tick, stop: this.level.waves[group].origin, busLocation });
+    }
     if (!this.done) this.input(commands);
   }
 }

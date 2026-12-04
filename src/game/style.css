@@ -177,8 +177,46 @@ footer strong {
   font-size: 14px;
   margin-top: 5px;
 }
+.learning footer { padding: 0; }
+.learning footer > #hint, .learning footer > #wave { display: none; }
+.learning.rescue footer > #wave { display: block; padding: 7px 16px 0; }
+#tutorial:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 16px max(12px, env(safe-area-inset-bottom));
+  background: #fff5d8;
+}
+#tutorial strong { font-size: 17px; margin-top: 3px; }
+#tutorial p { font-size: 14px; line-height: 1.35; margin: 4px 0 0; }
+#lesson-action {
+  flex: none;
+  min-height: 44px;
+  min-width: 48px;
+  padding: 0 10px;
+  border: 1px solid #789086;
+  border-radius: 6px;
+  background: #fff9e8;
+  font-weight: 700;
+}
+.lesson-target::before {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -3px;
+  border-radius: 12px;
+  border: 3px dashed #174b45;
+  box-shadow: 0 0 0 2px #fff4d7;
+}
+@media (max-height: 540px) {
+  .learning #map { min-height: 155px; }
+}
 dialog {
   max-width: min(91vw, 390px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: 100%;
   background: #fbf4df;
   color: inherit;
@@ -190,6 +228,7 @@ dialog::backdrop {
   background: #122e33b8;
 }
 dialog button {
+  touch-action: pan-y;
   width: 100%;
   min-height: 48px;
   border: 1px solid #95a397;
@@ -204,7 +243,91 @@ dialog button:first-of-type {
 }
 dialog p {
   line-height: 1.5;
+  white-space: pre-line;
 }
 .reduced * {
   animation: none !important;
+}
+.rescue .stop {
+  width: 70px;
+  height: 48px;
+}
+.rescue .stop.available i {
+  box-shadow: 0 0 0 3px #23615d, 0 0 0 6px #fff7dd;
+}
+.rescue .queue {
+  position: absolute;
+  top: 100%;
+  width: max-content;
+  max-width: min(44vw, 208px);
+  padding: 4px 7px;
+  white-space: pre-line;
+  line-height: 1.4;
+  font-weight: 650;
+  box-shadow: 0 1px 2px #51442d42;
+  pointer-events: none;
+}
+.rescue #stopM .queue { max-width: 85vw; }
+.rescue .vehicle {
+  display: grid;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 6px;
+}
+.vehicle strong { font: bold 10px/1 monospace; }
+.vehicle .seats {
+  color: #fff5d8;
+  background: #354f48;
+  border-radius: 2px;
+  padding: 1px 3px;
+  font: 11px/1 monospace;
+  letter-spacing: 1px;
+}
+.rescue .ticket small, .rescue footer small { letter-spacing: .09em; }
+.rescue footer { min-height: 83px; }
+.rescue footer small { display: block; }
+.transfer {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.transfer b {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  bottom: 14px;
+  background: #1c5147;
+  color: #fff6dc;
+  border: 1px solid #fff6dc;
+  border-radius: 5px;
+  padding: 3px 7px;
+  white-space: nowrap;
+  font: bold 12px/1.2 sans-serif;
+}
+.transfer i {
+  position: absolute;
+  background: #d6612e;
+  border: 1px solid #523c28;
+  width: 7px;
+  height: 10px;
+  border-radius: 4px 4px 2px 2px;
+  left: calc(-18px + var(--i) * 9px);
+  animation: board .45s ease-in both;
+  animation-delay: calc(var(--i) * 60ms);
+}
+.transfer i::before {
+  content: "";
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  left: 0;
+  top: -5px;
+  background: #523c28;
+  border-radius: 50%;
+}
+.transfer.delivery i { animation-direction: reverse; }
+@keyframes board {
+  from { transform: translateY(8px); opacity: 1; }
+  to { transform: translateY(-25px); opacity: 0; }
 }

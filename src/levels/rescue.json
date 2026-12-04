@@ -1,0 +1,23 @@
+{
+  "name": "Last Ferry Home",
+  "mode": "rescue",
+  "duration": 60,
+  "roads": ["MS", "MJ", "SJ"],
+  "travelSeconds": { "MS": 3, "MJ": 4, "SJ": 4 },
+  "oneLane": [],
+  "buses": ["M"],
+  "capacity": 4,
+  "stars": [12, 20, 26],
+  "waves": [
+    { "time": 0, "origin": "M", "destination": "S", "count": 4, "patience": 19, "label": "Students" },
+    { "time": 0, "origin": "M", "destination": "J", "count": 2, "patience": 8, "label": "Ferry riders" },
+    { "time": 4, "origin": "S", "destination": "M", "count": 4, "patience": 10, "label": "School dismissal" },
+    { "time": 9, "origin": "J", "destination": "M", "count": 3, "patience": 12, "label": "Ferry arrival" },
+    { "time": 19, "origin": "M", "destination": "J", "count": 4, "patience": 10, "label": "Market closing" },
+    { "time": 26, "origin": "J", "destination": "S", "count": 4, "patience": 10, "label": "Ferry arrival" },
+    { "time": 33, "origin": "S", "destination": "M", "count": 3, "patience": 9, "label": "After-school club" },
+    { "time": 40, "origin": "M", "destination": "S", "count": 4, "patience": 11, "label": "Evening class" },
+    { "time": 46, "origin": "S", "destination": "J", "count": 3, "patience": 9, "label": "Last sailing" },
+    { "time": 52, "origin": "J", "destination": "M", "count": 2, "patience": 6, "label": "Dock workers" }
+  ]
+}

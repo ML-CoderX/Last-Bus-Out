@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       name="viewport"
-      content="width=device-width,initial-scale=1,viewport-fit=cover"
+      content="width=device-width,initial-scale=1,viewport-fit=contain"
     />
     <meta name="theme-color" content="#f8f2df" />
     <title>Last Bus Out</title>
@@ -30,7 +30,17 @@
         <div id="canvas"></div>
         <div id="tokens"></div>
       </div>
-      <footer><small id="wave"></small><strong id="hint"></strong></footer>
+      <footer>
+        <small id="wave"></small><strong id="hint"></strong>
+        <section id="tutorial" hidden aria-label="Dispatch tutorial">
+          <div aria-live="polite" aria-atomic="true">
+            <small>HOW TO PLAY</small>
+            <strong id="lesson-title"></strong>
+            <p id="lesson-copy"></p>
+          </div>
+          <button id="lesson-action" type="button">Skip</button>
+        </section>
+      </footer>
       <dialog id="panel"></dialog>
     </main>
     <script type="module" src="/src/game/main.ts"></script>
